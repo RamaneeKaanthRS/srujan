@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import json
 import logging
+import os
 import subprocess
 import tempfile
+import wave
 from pathlib import Path
 from typing import Optional
 
@@ -12,6 +15,9 @@ import librosa
 import numpy as np
 import soundfile as sf
 import speech_recognition as sr
+from vosk import KaldiRecognizer, Model as VoskModel, SetLogLevel, SpkModel as VoskSpkModel
+
+SetLogLevel(-1)
 
 logger = logging.getLogger(__name__)
 
@@ -85,10 +91,37 @@ def load_and_preprocess(wav_path: Path) -> np.ndarray:
 
 
 class VoiceBiometricModel:
-    """Extracts L2-normalized speaker embeddings and computes cosine similarity."""
+    """Extracts L2-normalized speaker embeddings via Vosk SpkModel (with librosa fallback) and computes cosine similarity."""
+
+    def __init__(self) -> None:
+        self._vosk_model: Optional[VoskModel] = None
+        self._vosk_spk_model: Optional[VoskSpkModel] = None
+        model_path = os.getenv("VOSK_MODEL_PATH", str(Path(__file__).parent / "models" / "vosk-model-small-en-us"))
+        spk_path = os.getenv("VOSK_SPK_MODEL_PATH", str(Path(__file__).parent / "models" / "vosk-model-spk"))
+        if Path(model_path).is_dir():
+            try:
+                self._vosk_model = VoskModel(model_path)
+            except Exception as exc:
+                logger.warning("Failed to load Vosk ASR model at %s: %s", model_path, exc)
+        if Path(spk_path).is_dir():
+            try:
+                self._vosk_spk_model = VoskSpkModel(spk_path)
+            except Exception as exc:
+                logger.warning("Failed to load Vosk speaker model at %s: %s", spk_path, exc)
 
     def extract_embedding(self, audio: np.ndarray) -> np.ndarray:
         """Compute a discriminative, L2-normalized speaker embedding from 16 kHz mono audio."""
+        if self._vosk_model is not None and self._vosk_spk_model is not None:
+            pcm16 = (np.clip(audio, -1.0, 1.0) * 32767.0).astype(np.int16).tobytes()
+            rec = KaldiRecognizer(self._vosk_model, SAMPLE_RATE)
+            rec.SetSpkModel(self._vosk_spk_model)
+            rec.AcceptWaveform(pcm16)
+            res = json.loads(rec.FinalResult())
+            spk_vec = res.get("spk")
+            if spk_vec:
+                emb = np.array(spk_vec, dtype=np.float32)
+                norm = float(np.linalg.norm(emb))
+                return emb / norm if norm > 0 else emb
         # Drop MFCC[0] (overall energy) so volume differences don't dominate
         mfcc = librosa.feature.mfcc(y=audio, sr=SAMPLE_RATE, n_mfcc=24)[1:]
         delta1 = librosa.feature.delta(mfcc)
@@ -146,7 +179,22 @@ class VoiceBiometricModel:
 
 
 def transcribe_wav(wav_path: Path) -> Optional[str]:
-    """Transcribe speech from WAV using SpeechRecognition; returns None if unavailable."""
+    """Transcribe speech from WAV using Vosk offline ASR (with SpeechRecognition fallback)."""
+    model_path = os.getenv("VOSK_MODEL_PATH", str(Path(__file__).parent / "models" / "vosk-model-small-en-us"))
+    if Path(model_path).is_dir():
+        try:
+            with wave.open(str(wav_path), "rb") as wf:
+                rec = KaldiRecognizer(VoskModel(model_path), wf.getframerate())
+                while True:
+                    data = wf.readframes(4000)
+                    if len(data) == 0:
+                        break
+                    rec.AcceptWaveform(data)
+                text = json.loads(rec.FinalResult()).get("text", "")
+                return text.strip().lower()
+        except Exception as exc:
+            logger.warning("Vosk transcription failed, falling back: %s", exc)
+
     recognizer = sr.Recognizer()
     try:
         with sr.AudioFile(str(wav_path)) as source:
