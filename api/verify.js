@@ -9,6 +9,7 @@ import {
   getDeviceToken,
   lockedFor,
   saveDevice,
+  signState,
   signToken,
   verifyToken,
 } from './_lib/store.js';
@@ -74,7 +75,7 @@ export default async function handler(req, res) {
     return res.status(400).json({ detail: 'Missing or invalid X-Device-Token.' });
   }
 
-  const device = getDevice(deviceToken);
+  const device = getDevice(deviceToken, req);
   const rem = lockedFor(device);
   if (rem > 0) {
     return res.status(429).json({
@@ -121,6 +122,7 @@ export default async function handler(req, res) {
       phase: 'keyword',
       similarity: 1.0,
       transcript: challenge.phrase,
+      state_token: signState(deviceToken, device),
     });
   }
 
@@ -170,5 +172,6 @@ export default async function handler(req, res) {
     similarity: Number(score.toFixed(3)),
     transcript: challenge.phrase,
     expires_in: SESSION_TTL_SEC,
+    state_token: signState(deviceToken, device),
   });
 }

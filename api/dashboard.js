@@ -12,7 +12,7 @@ export default function handler(req, res) {
   if (!sess) {
     return res.status(401).json({ detail: 'Session expired or invalid.' });
   }
-  const device = getDevice(deviceToken);
+  const device = getDevice(deviceToken, req);
   return res.status(200).json({
     status: 'authenticated',
     phase: device.phase,

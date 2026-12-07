@@ -5,6 +5,7 @@ import {
   lockedFor,
   pickChallengeWords,
   saveDevice,
+  signState,
   signToken,
 } from './_lib/store.js';
 
@@ -17,7 +18,7 @@ export default function handler(req, res) {
     return res.status(400).json({ detail: 'Missing or invalid X-Device-Token.' });
   }
 
-  const device = getDevice(deviceToken);
+  const device = getDevice(deviceToken, req);
   const rem = lockedFor(device);
   if (rem > 0) {
     return res.status(429).json({
@@ -65,5 +66,6 @@ export default function handler(req, res) {
     words,
     purpose,
     expires_in: CHALLENGE_TTL_SEC,
+    state_token: signState(deviceToken, device),
   });
 }

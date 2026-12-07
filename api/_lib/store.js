@@ -53,7 +53,14 @@ export function getDeviceToken(req) {
   return token;
 }
 
-export function getDevice(deviceToken) {
+export function getDevice(deviceToken, req = null) {
+  if (req && req.headers && req.headers['x-device-state']) {
+    const payload = verifyToken(req.headers['x-device-state']);
+    if (payload && payload.type === 'state' && payload.deviceToken === deviceToken && payload.device) {
+      memoryDevices.set(deviceToken, payload.device);
+      return payload.device;
+    }
+  }
   loadStore();
   if (!memoryDevices.has(deviceToken)) {
     memoryDevices.set(deviceToken, {
@@ -72,6 +79,10 @@ export function getDevice(deviceToken) {
 export function saveDevice(deviceToken, device) {
   memoryDevices.set(deviceToken, device);
   persistStore();
+}
+
+export function signState(deviceToken, device) {
+  return signToken({ type: 'state', deviceToken, device });
 }
 
 export function deleteDevice(deviceToken) {
