@@ -103,58 +103,71 @@ export default async function handler(req, res) {
 
   const now = Math.floor(Date.now() / 1000);
   let score = 1.0;
+  const purpose = challenge.purpose || 'voice';
 
-  if (challenge.mode === 'enroll') {
+  if (purpose === 'voice') {
     device.embedding = embedding;
-    device.phase = 'enrolled';
+    device.phase = 'keyword';
     device.failures = 0;
     device.locked_until = 0;
     device.history = [
-      { timestamp: now, mode: 'enroll', score: 1.0, success: true },
+      { timestamp: now, purpose: 'voice', similarity: 1.0, allowed: true },
       ...(device.history || []).slice(0, 19),
     ];
     saveDevice(deviceToken, device);
-  } else {
-    if (device.embedding) {
-      score = cosineSimilarity(device.embedding, embedding);
-    }
-    if (score < LOGIN_THRESHOLD) {
-      device.failures = (device.failures || 0) + 1;
-      if (device.failures >= MAX_FAILURES) {
-        device.locked_until = now + LOCKOUT_SEC;
-        device.failures = 0;
-      }
-      device.history = [
-        { timestamp: now, mode: 'login', score: Number(score.toFixed(3)), success: false },
-        ...(device.history || []).slice(0, 19),
-      ];
-      saveDevice(deviceToken, device);
-      return res.status(401).json({
-        detail: `Voiceprint mismatch (similarity ${(score * 100).toFixed(1)}%). Please try again.`,
-      });
-    }
-
-    device.failures = 0;
-    device.locked_until = 0;
-    device.history = [
-      { timestamp: now, mode: 'login', score: Number(score.toFixed(3)), success: true },
-      ...(device.history || []).slice(0, 19),
-    ];
-    saveDevice(deviceToken, device);
+    return res.status(200).json({
+      allowed: true,
+      action: 'request_keyword',
+      phase: 'keyword',
+      similarity: 1.0,
+      transcript: challenge.phrase,
+    });
   }
+
+  if (device.embedding) {
+    score = cosineSimilarity(device.embedding, embedding);
+  }
+  if (score < LOGIN_THRESHOLD) {
+    device.failures = (device.failures || 0) + 1;
+    if (device.failures >= MAX_FAILURES) {
+      device.locked_until = now + LOCKOUT_SEC;
+      device.failures = 0;
+    }
+    device.history = [
+      { timestamp: now, purpose, similarity: Number(score.toFixed(3)), allowed: false },
+      ...(device.history || []).slice(0, 19),
+    ];
+    saveDevice(deviceToken, device);
+    return res.status(401).json({
+      allowed: false,
+      similarity: Number(score.toFixed(3)),
+      threshold: LOGIN_THRESHOLD,
+      detail: `Voiceprint mismatch (similarity ${(score * 100).toFixed(1)}%). Please try again.`,
+    });
+  }
+
+  device.phase = 'login';
+  device.failures = 0;
+  device.locked_until = 0;
+  device.history = [
+    { timestamp: now, purpose, similarity: Number(score.toFixed(3)), allowed: true },
+    ...(device.history || []).slice(0, 19),
+  ];
+  saveDevice(deviceToken, device);
 
   const sessionToken = signToken({
     type: 'session',
     deviceToken,
-    mode: challenge.mode,
+    purpose,
     score: Number(score.toFixed(3)),
     exp: now + SESSION_TTL_SEC,
   });
 
   return res.status(200).json({
+    allowed: true,
     session_token: sessionToken,
     phase: device.phase,
-    score: Number(score.toFixed(3)),
+    similarity: Number(score.toFixed(3)),
     transcript: challenge.phrase,
     expires_in: SESSION_TTL_SEC,
   });

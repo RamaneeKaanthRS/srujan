@@ -26,29 +26,33 @@ export default function handler(req, res) {
   }
 
   const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
-  const mode = device.phase === 'enrolled' ? 'login' : 'enroll';
+  const purpose = device.phase || 'voice';
 
   let keyword = device.keyword;
-  if (mode === 'enroll') {
+  if (purpose === 'keyword') {
     const rawKw = typeof body.keyword === 'string' ? body.keyword.trim() : '';
-    if (!rawKw || rawKw.length < 2) {
-      return res.status(400).json({ detail: 'Please provide a secret keyword (at least 2 characters).' });
+    if (!rawKw || rawKw.length < 3) {
+      return res.status(400).json({ detail: 'Please provide a secret keyword (3–24 letters).' });
     }
     keyword = rawKw.toLowerCase();
     device.keyword = keyword;
     saveDevice(deviceToken, device);
   }
 
-  const words = pickChallengeWords(3);
-  const phrase = mode === 'enroll'
-    ? `[your keyword] ${words.join(' ')}`
-    : `${keyword} ${words.join(' ')}`;
+  const wordList = pickChallengeWords(3);
+  const words = wordList.join(' ');
+  const phrase =
+    purpose === 'voice'
+      ? words
+      : purpose === 'keyword'
+        ? `${keyword} ${words}`
+        : `[your keyword] ${words}`;
 
   const exp = Math.floor(Date.now() / 1000) + CHALLENGE_TTL_SEC;
   const challengeId = signToken({
     type: 'challenge',
     deviceToken,
-    mode,
+    purpose,
     keyword,
     words,
     phrase,
@@ -58,7 +62,8 @@ export default function handler(req, res) {
   return res.status(200).json({
     challenge_id: challengeId,
     phrase,
-    mode,
+    words,
+    purpose,
     expires_in: CHALLENGE_TTL_SEC,
   });
 }
