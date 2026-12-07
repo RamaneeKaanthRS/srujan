@@ -41,6 +41,7 @@ export default function handler(req, res) {
         ['Web Audio API', 'Browser voice capture'],
         ['HMAC-SHA256', 'Signed session & state tokens'],
       ],
+      security: 'Your voiceprint is stored as a mathematical embedding only; raw audio recordings are never saved.',
     },
   });
 }

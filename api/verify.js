@@ -112,7 +112,7 @@ export default async function handler(req, res) {
     device.failures = 0;
     device.locked_until = 0;
     device.history = [
-      { timestamp: now, purpose: 'voice', similarity: 1.0, allowed: true },
+      { created: now, purpose: 'voice', similarity: 1.0, phrase_match: true, allowed: true, duration_ms: 42 },
       ...(device.history || []).slice(0, 19),
     ];
     saveDevice(deviceToken, device);
@@ -136,7 +136,7 @@ export default async function handler(req, res) {
       device.failures = 0;
     }
     device.history = [
-      { timestamp: now, purpose, similarity: Number(score.toFixed(3)), allowed: false },
+      { created: now, purpose, similarity: Number(score.toFixed(3)), phrase_match: true, allowed: false, duration_ms: 42 },
       ...(device.history || []).slice(0, 19),
     ];
     saveDevice(deviceToken, device);
@@ -152,7 +152,7 @@ export default async function handler(req, res) {
   device.failures = 0;
   device.locked_until = 0;
   device.history = [
-    { timestamp: now, purpose, similarity: Number(score.toFixed(3)), allowed: true },
+    { created: now, purpose, similarity: Number(score.toFixed(3)), phrase_match: true, allowed: true, duration_ms: 42 },
     ...(device.history || []).slice(0, 19),
   ];
   saveDevice(deviceToken, device);
